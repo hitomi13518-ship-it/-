@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>客人滿意度計時器</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* 三種頁面的背景 */
+  body.bg-home   { background: linear-gradient(to bottom, #fce7f3, #fefce8, #dbeafe); }
+  body.bg-game   { background: linear-gradient(to bottom, #e0f2fe, #fdf2f8, #fef9c3); }
+  body.bg-result { background: linear-gradient(to bottom, #fef9c3, #fdf2f8, #e0f2fe); }
+
+  /* 漂浮裝飾 */
+  .deco {
+    position: fixed;
+    font-size: 24px;
+    opacity: 0.6;
+    pointer-events: none;
+    user-select: none;
+    animation: floaty 3s ease-in-out infinite;
+    z-index: 0;
+  }
+  @keyframes floaty {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    25%      { transform: translateY(-12px) rotate(10deg); }
+    75%      { transform: translateY(-6px) rotate(-10deg); }
+  }
+
+  .screen { display: none; width: 100%; max-width: 420px; position: relative; z-index: 1; }
+  .screen.active { display: block; }
+
+  .card {
+    background: rgba(255, 255, 255, 0.88);
+    border-radius: 28px;
+    box-shadow: 0 12px 32px rgba(244, 114, 182, 0.25);
+    padding: 28px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card.pink-border   { border: 4px solid #fbcfe8; }
+  .card.yellow-border { border: 4px solid #fde68a; }
+
+  h1 { font-size: 26px; font-weight: 900; color: #ec4899; text-align: center; }
+  .subtitle { color: #f472b6; text-align: center; font-size: 14px; }
+
+  .big-emoji { font-size: 56px; animation: wiggle 2s ease-in-out infinite; }
+  @keyframes wiggle {
+    0%, 100% { transform: rotate(0deg); }
+    25%      { transform: rotate(5deg); }
+    75%      { transform: rotate(-5deg); }
+  }
+
+  /* Stepper */
+  .stepper-row { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+  .stepper { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .stepper-label { color: #ec4899; font-weight: 700; font-size: 17px; }
+  .stepper-box {
+    display: flex; align-items: center; gap: 12px;
+    background: #fff; border: 4px solid #fbcfe8;
+    border-radius: 999px; padding: 8px 12px;
+    box-shadow: 0 4px 10px rgba(244, 114, 182, 0.2);
+  }
+  .stepper-btn {
+    width: 40px; height: 40px; border-radius: 50%;
+    border: none; background: #f9a8d4; color: #fff;
+    font-size: 22px; font-weight: 900; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 3px 6px rgba(244, 114, 182, 0.35);
+    transition: transform 0.1s, background 0.2s;
+  }
+  .stepper-btn:hover { background: #f472b6; }
+  .stepper-btn:active { transform: scale(0.88); }
+  .stepper-value {
+    font-size: 30px; font-weight: 900; color: #db2777;
+    width: 60px; text-align: center; font-variant-numeric: tabular-nums;
+  }
+
+  /* 通用按鈕 */
+  .btn {
+    border: none; border-radius: 999px; cursor: pointer;
+    font-weight: 900; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 6px 14px rgba(0,0,0,0.15);
+    transition: transform 0.1s, filter 0.2s;
+  }
+  .btn:hover { filter: brightness(1.05); transform: scale(1.04); }
+  .btn:active { transform: scale(0.92); }
+  .btn:disabled { background: #d1d5db !important; cursor: not-allowed; transform: none; filter: none; }
+
+  .btn-start   { background: linear-gradient(to right, #f472b6, #fb7185); font-size: 20px; padding: 16px 40px; margin-top: 8px; }
+  .btn-green   { background: #4ade80; padding: 12px 24px; font-size: 16px; }
+  .btn-yellow  { background: #facc15; padding: 12px 24px; font-size: 16px; }
+  .btn-sky     { background: #38bdf8; padding: 12px 24px; font-size: 16px; }
+  .btn-pink    { background: #f472b6; padding: 12px 32px; font-size: 16px; }
+  .btn-gold    { background: #facc15; padding: 12px 32px; font-size: 16px; }
+  .btn-complete {
+    background: linear-gradient(to right, #f472b6, #fb7185);
+    width: 100%; padding: 16px; font-size: 20px;
+  }
+  .btn-half { flex: 1; padding: 13px; font-size: 16px; }
+
+  .warn-text { color: #f87171; font-size: 13px; }
+  .hidden { display: none !important; }
+
+  /* 遊戲頁 */
+  .score-row { display: flex; justify-content: space-between; width: 100%; font-size: 13px; font-weight: 700; gap: 6px; }
+  .chip { padding: 5px 12px; border-radius: 999px; white-space: nowrap; }
+  .chip-pink  { background: #fce7f3; color: #db2777; }
+  .chip-green { background: #dcfce7; color: #16a34a; }
+  .chip-red   { background: #fee2e2; color: #ef4444; }
+
+  .customer-wrap { position: relative; margin-top: 8px; }
+  .customer-emoji { font-size: 80px; line-height: 1; }
+  .customer-wrap.shaking { animation: shake 0.4s linear infinite; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25%      { transform: translateX(-5px); }
+    75%      { transform: translateX(5px); }
+  }
+  .face-bubble {
+    position: absolute; top: -16px; right: -44px;
+    width: 60px; height: 60px; border-radius: 50%;
+    background: #fff; border: 4px solid #fbcfe8;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    animation: popIn 0.3s ease-out;
+  }
+  @keyframes popIn { from { transform: scale(0); } to { transform: scale(1); } }
+
+  .time-display { font-size: 40px; font-weight: 900; color: #0ea5e9; font-variant-numeric: tabular-nums; }
+  .time-display.urgent { color: #ef4444; }
+
+  .bar-section { width: 100%; }
+  .bar-labels { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #6b7280; margin-bottom: 4px; }
+  .bar-track {
+    width: 100%; height: 30px; background: #f3f4f6;
+    border: 4px solid #fff; border-radius: 999px;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.1); overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%; border-radius: 999px; width: 100%;
+    background: hsl(120, 85%, 50%);
+    transition: width 0.1s linear, background-color 0.3s;
+  }
+  .bar-fill.urgent { animation: blink 0.5s linear infinite; }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
+  .ctrl-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+  .link-btn {
+    background: none; border: none; cursor: pointer;
+    color: #9ca3af; font-weight: 700; font-size: 13px;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .link-btn:hover { color: #4b5563; }
+
+  /* 覆蓋層 */
+  .overlay {
+    position: absolute; inset: 0; border-radius: 24px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px; z-index: 10; text-align: center;
+    animation: fadeIn 0.3s ease-out;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+  .overlay-angry { background: rgba(254, 242, 242, 0.96); }
+  .overlay-happy { background: rgba(254, 252, 232, 0.96); }
+  .overlay h2 { font-size: 24px; font-weight: 900; }
+  .overlay-angry h2 { color: #ef4444; }
+  .overlay-happy h2 { color: #ec4899; }
+  .overlay .ov-animal { font-size: 56px; }
+
+  .angry-icon { font-size: 64px; animation: angryShake 0.5s linear infinite; }
+  @keyframes angryShake {
+    0%, 100% { transform: rotate(0deg); }
+    25%      { transform: rotate(-10deg); }
+    75%      { transform: rotate(10deg); }
+  }
+  .party-icon { font-size: 64px; animation: bounce 0.6s ease-in-out infinite; }
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50%      { transform: translateY(-15px) scale(1.2); }
+  }
+  .next-hint { color: #ca8a04; font-weight: 700; }
+  .spin-row { display: flex; gap: 8px; font-size: 28px; }
+  .spin-row span { display: inline-block; animation: spin 1.5s linear infinite; }
+  .spin-row span:nth-child(2) { animation-delay: 0.2s; }
+  .spin-row span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  /* 成績單頁 */
+  .trophy { font-size: 64px; animation: trophyFloat 1.5s ease-in-out infinite; }
+  @keyframes trophyFloat {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    25%      { transform: translateY(-10px) rotate(8deg); }
+    75%      { transform: translateY(-5px) rotate(-8deg); }
+  }
+  .stars-row { display: flex; gap: 8px; font-size: 44px; }
+  .stars-row span { display: inline-block; opacity: 0; transform: scale(0) rotate(-180deg); }
+  .stars-row span.show { animation: starPop 0.5s ease-out forwards; }
+  @keyframes starPop {
+    to { opacity: 1; transform: scale(1) rotate(0deg); }
+  }
+
+  .stat-box {
+    width: 100%; border-radius: 20px; padding: 16px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .stat-satisfaction { background: #fdf2f8; border: 4px solid #fbcfe8; }
+  .stat-satisfaction .label { color: #ec4899; font-weight: 700; }
+  .avg-number { font-size: 44px; font-weight: 900; }
+  .avg-bar-track {
+    width: 100%; height: 18px; background: #f3f4f6;
+    border: 2px solid #fff; border-radius: 999px;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.1); overflow: hidden;
+  }
+  .avg-bar-fill { height: 100%; border-radius: 999px; width: 0%; transition: width 1.2s ease-out 0.4s; }
+
+  .stat-pair { display: flex; gap: 14px; width: 100%; }
+  .stat-small {
+    flex: 1; border-radius: 20px; padding: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .stat-served { background: #f0fdf4; border: 4px solid #bbf7d0; }
+  .stat-lost   { background: #fef2f2; border: 4px solid #fecaca; }
+  .stat-small .icon { font-size: 28px; }
+  .stat-small .num  { font-size: 30px; font-weight: 900; }
+  .stat-served .num { color: #22c55e; }
+  .stat-lost .num   { color: #f87171; }
+  .stat-small .txt  { font-size: 13px; font-weight: 700; }
+  .stat-served .txt { color: #16a34a; }
+  .stat-lost .txt   { color: #ef4444; }
+
+  .encourage-box {
+    width: 100%; background: #fefce8; border: 4px solid #fde68a;
+    border-radius: 20px; padding: 16px; text-align: center;
+    opacity: 0; transform: translateY(20px);
+    animation: riseIn 0.6s ease-out 1s forwards;
+  }
+  @keyframes riseIn { to { opacity: 1; transform: translateY(0); } }
+  .encourage-box .emoji { font-size: 36px; }
+  .encourage-box p { color: #a16207; font-weight: 700; margin-top: 4px; font-size: 15px; }
+
+  .result-btns { display: flex; gap: 12px; width: 100%; margin-top: 8px; }
+
+  @media (max-width: 380px) {
+    .card { padding: 22px 16px; }
+    h1 { font-size: 22px; }
+    .customer-emoji { font-size: 64px; }
+    .face-bubble { right: -36px; width: 50px; height: 50px; font-size: 24px; }
+    .time-display { font-size: 34px; }
+    .score-row { font-size: 11px; }
+  }
+</style>
+</head>
+<body class="bg-home">
+
+<!-- 漂浮裝飾 -->
+<div class="deco" style="top:6%; left:4%;  animation-delay:0s;">💖</div>
+<div class="deco" style="top:14%; right:6%; animation-delay:0.5s;">⭐</div>
+<div class="deco" style="bottom:18%; left:5%;  animation-delay:1s;">🌸</div>
+<div class="deco" style="bottom:8%;  right:8%; animation-delay:1.5s;">✨</div>
+<div class="deco" style="top:35%; left:8%;  animation-delay:0.8s;">🍭</div>
+<div class="deco" style="bottom:35%; right:4%; animation-delay:0.3s;">🧁</div>
+
+<!-- ============ 主頁 ============ -->
+<div id="screen-home" class="screen active">
+  <div class="card pink-border">
+    <div class="big-emoji">🍰</div>
+    <h1>客人滿意度計時器</h1>
+    <p class="subtitle">設定每位客人的等待時間和客人數量，開始接單吧！⏰</p>
+
+    <div class="stepper-row">
+      <div class="stepper">
+        <span class="stepper-label">分鐘 🕐</span>
+        <div class="stepper-box">
+          <button class="stepper-btn" onclick="adjust('min', -1)">−</button>
+          <span class="stepper-value" id="val-min">01</span>
+          <button class="stepper-btn" onclick="adjust('min', 1)">＋</button>
+        </div>
+      </div>
+      <div class="stepper">
+        <span class="stepper-label">秒 ⏱️</span>
+        <div class="stepper-box">
+          <button class="stepper-btn" onclick="adjust('sec', -1)">−</button>
+          <span class="stepper-value" id="val-sec">30</span>
+          <button class="stepper-btn" onclick="adjust('sec', 1)">＋</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="stepper">
+      <span class="stepper-label">客人數量 🐰</span>
+      <div class="stepper-box">
+        <button class="stepper-btn" onclick="adjust('cus', -1)">−</button>
+        <span class="stepper-value" id="val-cus">05</span>
+        <button class="stepper-btn" onclick="adjust('cus', 1)">＋</button>
+      </div>
+    </div>
+
+    <button id="btn-start-game" class="btn btn-start" onclick="startGame()">🎮 開始遊戲！</button>
+    <p id="warn-zero" class="warn-text hidden">請設定大於 0 的時間喔～</p>
+  </div>
+</div>
+
+<!-- ============ 遊戲頁 ============ -->
+<div id="screen-game" class="screen">
+  <div class="card yellow-border">
+    <div class="score-row">
+      <span class="chip chip-pink"  id="chip-progress">👤 1 / 5 位客人</span>
+      <span class="chip chip-green" id="chip-served">✅ 0</span>
+      <span class="chip chip-red"   id="chip-lost">💔 0</span>
+    </div>
+
+    <div class="customer-wrap" id="customer-wrap">
+      <div class="customer-emoji" id="customer-emoji">🐰</div>
+      <div class="face-bubble" id="face-bubble">😊</div>
+    </div>
+
+    <div class="time-display" id="time-display">01:30</div>
+
+    <div class="bar-section">
+      <div class="bar-labels">
+        <span>💗 滿意度</span>
+        <span id="pct-label" style="color:hsl(120,85%,45%);">100%</span>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill" id="bar-fill"></div>
+      </div>
+    </div>
+
+    <div class="ctrl-row">
+      <button id="btn-play"   class="btn btn-green"  onclick="setRunning()">▶️ 開始</button>
+      <button id="btn-pause"  class="btn btn-yellow hidden" onclick="setPaused()">⏸️ 暫停</button>
+      <button id="btn-resume" class="btn btn-green hidden"  onclick="setRunning()">▶️ 繼續</button>
+      <button id="btn-reset"  class="btn btn-sky hidden"    onclick="resetTimer()">🔄 重設</button>
+    </div>
+
+    <button id="btn-complete" class="btn btn-complete hidden" onclick="completeOrder()">✅ 完成訂單！</button>
+
+    <button class="link-btn" onclick="goHome()">🏠 結束遊戲回主頁</button>
+
+    <!-- 時間到覆蓋層 -->
+    <div id="overlay-timeup" class="overlay overlay-angry hidden">
+      <div class="angry-icon">💢</div>
+      <div class="ov-animal" id="angry-animal">🐰</div>
+      <h2>客人生氣離開了！</h2>
+      <button id="btn-next"   class="btn btn-pink" onclick="nextCustomer(false)">🙋 迎接下一位客人</button>
+      <button id="btn-result" class="btn btn-gold hidden" onclick="showResult()">🏆 查看成績單</button>
+      <button class="link-btn" onclick="goHome()">🏠 結束遊戲回主頁</button>
+    </div>
+
+    <!-- 完成訂單慶祝覆蓋層 -->
+    <div id="overlay-celebrate" class="overlay overlay-happy hidden">
+      <div class="party-icon">🎉</div>
+      <div class="ov-animal" id="happy-animal">🐰</div>
+      <h2>訂單完成！客人滿意地離開了～ 💕</h2>
+      <p class="next-hint" id="next-hint">下一位客人馬上來囉…</p>
+      <div class="spin-row"><span>⭐</span><span>💖</span><span>⭐</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 成績單頁 ============ -->
+<div id="screen-result" class="screen">
+  <div class="card yellow-border">
+    <div class="trophy">🏆</div>
+    <h1>🎊 遊戲成績單 🎊</h1>
+
+    <div class="stars-row" id="stars-row">
+      <span>☆</span><span>☆</span><span>☆</span>
+    </div>
+
+    <div class="stat-box stat-satisfaction">
+      <span class="label">💗 客人平均滿意度</span>
+      <span class="avg-number" id="avg-number">0%</span>
+      <div class="avg-bar-track">
+        <div class="avg-bar-fill" id="avg-bar-fill"></div>
+      </div>
+    </div>
+
+    <div class="stat-pair">
+      <div class="stat-small stat-served">
+        <span class="icon">✅</span>
+        <span class="num" id="result-served">0</span>
+        <span class="txt">完成訂單</span>
+      </div>
+      <div class="stat-small stat-lost">
+        <span class="icon">💔</span>
+        <span class="num" id="result-lost">0</span>
+        <span class="txt">失敗數量</span>
+      </div>
+    </div>
+
+    <div class="encourage-box" id="encourage-box">
+      <span class="emoji" id="encourage-emoji">🌈</span>
+      <p id="encourage-text"></p>
+    </div>
+
+    <div class="result-btns">
+      <button class="btn btn-half" style="background:linear-gradient(to right,#f472b6,#fb7185);" onclick="startGame()">🔄 再玩一次</button>
+      <button class="btn btn-half btn-sky" onclick="goHome()">🏠 回主頁</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const ANIMALS = ['🐰','🐻','🐱','🐶','🐼','🦊','🐹','🐨','🐷','🐸'];
+
+  // 設定值
+  let minutes = 1, seconds = 30, totalCustomers = 5;
+
+  // 遊戲狀態
+  let totalTime = 0;      // 單位：0.1 秒
+  let timeLeft = 0;
+  let customerNum = 1;
+  let served = 0, lost = 0;
+  let satisfactions = [];
+  let intervalId = null, celebrateId = null;
+  let status = 'ready';   // ready | running | paused | timeup | celebrating
+
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+
+  // ---------- 主頁 ----------
+  function adjust(type, delta) {
+    if (type === 'min') minutes = Math.min(59, Math.max(0, minutes + delta));
+    if (type === 'sec') seconds = Math.min(59, Math.max(0, seconds + delta));
+    if (type === 'cus') totalCustomers = Math.min(99, Math.max(1, totalCustomers + delta));
+    $('val-min').textContent = pad(minutes);
+    $('val-sec').textContent = pad(seconds);
+    $('val-cus').textContent = pad(totalCustomers);
+    const zero = (minutes * 60 + seconds) === 0;
+    $('btn-start-game').disabled = zero;
+    $('warn-zero').classList.toggle('hidden', !zero);
+  }
+
+  function showScreen(name) {
+    ['home', 'game', 'result'].forEach((s) => {
+      $('screen-' + s).classList.toggle('active', s === name);
+    });
+    document.body.className = 'bg-' + name;
+  }
+
+  // ---------- 遊戲流程 ----------
+  function startGame() {
+    clearInterval(intervalId);
+    clearTimeout(celebrateId);
+    totalTime = (minutes * 60 + seconds) * 10;
+    customerNum = 1; served = 0; lost = 0; satisfactions = [];
+    timeLeft = totalTime;
+    status = 'ready';
+    hideOverlays();
+    showScreen('game');
+    render();
+  }
+
+  function setRunning() {
+    status = 'running';
+    clearInterval(intervalId);
+    intervalId = setInterval(tick, 100);
+    render();
+  }
+
+  function setPaused() {
+    status = 'paused';
+    clearInterval(intervalId);
+    render();
+  }
+
+  function resetTimer() {
+    clearInterval(intervalId);
+    timeLeft = totalTime;
+    status = 'ready';
+    render();
+  }
+
+  function tick() {
+    timeLeft--;
+    if (timeLeft <= 0) {
+      timeLeft = 0;
+      clearInterval(intervalId);
+      status = 'timeup';
+      lost++;
+      satisfactions.push(0);
+      showTimeup();
+    }
+    render();
+  }
+
+  function completeOrder() {
+    clearInterval(intervalId);
+    const pct = totalTime > 0 ? (timeLeft / totalTime) * 100 : 0;
+    satisfactions.push(pct);
+    served++;
+    status = 'celebrating';
+    const wasLast = customerNum >= totalCustomers;
+
+    $('happy-animal').textContent = ANIMALS[(customerNum - 1) % ANIMALS.length];
+    $('next-hint').textContent = wasLast ? '統計成績中…' : '下一位客人馬上來囉…';
+    $('overlay-celebrate').classList.remove('hidden');
+    render();
+
+    celebrateId = setTimeout(() => {
+      $('overlay-celebrate').classList.add('hidden');
+      if (wasLast) showResult();
+      else nextCustomer(true);
+    }, 1800);
+  }
+
+  function nextCustomer(autoStart) {
+    customerNum++;
+    timeLeft = totalTime;
+    hideOverlays();
+    if (autoStart) setRunning();
+    else { status = 'ready'; render(); }
+  }
+
+  function showTimeup() {
+    const isLast = customerNum >= totalCustomers;
+    $('angry-animal').textContent = ANIMALS[(customerNum - 1) % ANIMALS.length];
+    $('btn-next').classList.toggle('hidden', isLast);
+    $('btn-result').classList.toggle('hidden', !isLast);
+    $('overlay-timeup').classList.remove('hidden');
+  }
+
+  function hideOverlays() {
+    $('overlay-timeup').classList.add('hidden');
+    $('overlay-celebrate').classList.add('hidden');
+  }
+
+  function goHome() {
+    clearInterval(intervalId);
+    clearTimeout(celebrateId);
+    hideOverlays();
+    showScreen('home');
+  }
+
+  // ---------- 畫面更新 ----------
+  function render() {
+    const pct = totalTime > 0 ? (timeLeft / totalTime) * 100 : 0;
+    const isUrgent = pct <= 20 && pct > 0;
+    const barColor = 'hsl(' + Math.max(0, pct * 1.2) + ', 85%, 50%)';
+
+    $('chip-progress').textContent = '👤 ' + customerNum + ' / ' + totalCustomers + ' 位客人';
+    $('chip-served').textContent = '✅ ' + served;
+    $('chip-lost').textContent = '💔 ' + lost;
+
+    $('customer-emoji').textContent = ANIMALS[(customerNum - 1) % ANIMALS.length];
+
+    const face = pct > 66 ? '😊' : pct > 40 ? '😐' : pct > 20 ? '😤' : '😡';
+    const bubble = $('face-bubble');
+    if (bubble.textContent !== face) {
+      bubble.textContent = face;
+      bubble.style.animation = 'none';
+      void bubble.offsetWidth; // 重新觸發動畫
+      bubble.style.animation = 'popIn 0.3s ease-out';
+    }
+
+    $('customer-wrap').classList.toggle('shaking', isUrgent && status === 'running');
+
+    const mm = Math.floor(timeLeft / 600);
+    const ss = Math.floor((timeLeft % 600) / 10);
+    const td = $('time-display');
+    td.textContent = pad(mm) + ':' + pad(ss);
+    td.classList.toggle('urgent', isUrgent);
+
+    const fill = $('bar-fill');
+    fill.style.width = pct + '%';
+    fill.style.backgroundColor = barColor;
+    fill.classList.toggle('urgent', isUrgent && status === 'running');
+
+    const pctLabel = $('pct-label');
+    pctLabel.textContent = Math.ceil(pct) + '%';
+    pctLabel.style.color = barColor;
+
+    // 按鈕顯示邏輯
+    $('btn-play').classList.toggle('hidden', status !== 'ready');
+    $('btn-pause').classList.toggle('hidden', status !== 'running');
+    $('btn-resume').classList.toggle('hidden', status !== 'paused');
+    const inPlay = status === 'running' || status === 'paused';
+    $('btn-reset').classList.toggle('hidden', !inPlay);
+    $('btn-complete').classList.toggle('hidden', !inPlay);
+  }
+
+  // ---------- 成績單 ----------
+  function getEncouragement(avg, srv, total) {
+    if (srv === total && avg >= 80)
+      return { emoji: '🏆', text: '太厲害了！你是傳說級超級店長，客人都愛死你了！' };
+    if (avg >= 80) return { emoji: '🌟', text: '表現超棒！客人們都笑著離開，繼續保持喔！' };
+    if (avg >= 60) return { emoji: '💪', text: '做得很好！再快一點點就完美了，加油加油！' };
+    if (avg >= 40) return { emoji: '🌱', text: '不錯的開始！多練習幾次，你一定會越來越棒！' };
+    return { emoji: '🌈', text: '別灰心！每位大廚都是從手忙腳亂開始的，下次一定更好！' };
+  }
+
+  function showResult() {
+    clearInterval(intervalId);
+    clearTimeout(celebrateId);
+    hideOverlays();
+
+    const avg = satisfactions.length > 0
+      ? satisfactions.reduce((a, b) => a + b, 0) / satisfactions.length
+      : 0;
+    const stars = avg >= 80 ? 3 : avg >= 50 ? 2 : avg > 0 ? 1 : 0;
+    const color = 'hsl(' + Math.max(0, avg * 1.2) + ', 75%, 45%)';
+
+    const avgNum = $('avg-number');
+    avgNum.textContent = Math.round(avg) + '%';
+    avgNum.style.color = color;
+
+    $('result-served').textContent = served;
+    $('result-lost').textContent = lost;
+
+    const enc = getEncouragement(avg, served, totalCustomers);
+    $('encourage-emoji').textContent = enc.emoji;
+    $('encourage-text').textContent = enc.text;
+
+    // 重置並播放星星和進度條動畫
+    const starSpans = $('stars-row').querySelectorAll('span');
+    starSpans.forEach((s, i) => {
+      s.classList.remove('show');
+      s.textContent = i < stars ? '⭐' : '☆';
+    });
+    const encBox = $('encourage-box');
+    encBox.style.animation = 'none';
+    const avgFill = $('avg-bar-fill');
+    avgFill.style.transition = 'none';
+    avgFill.style.width = '0%';
+
+    showScreen('result');
+
+    requestAnimationFrame(() => {
+      starSpans.forEach((s, i) => {
+        s.style.animationDelay = (0.3 + i * 0.3) + 's';
+        s.classList.add('show');
+      });
+      void encBox.offsetWidth;
+      encBox.style.animation = '';
+      avgFill.style.transition = 'width 1.2s ease-out 0.4s';
+      avgFill.style.width = avg + '%';
+      avgFill.style.backgroundColor = 'hsl(' + Math.max(0, avg * 1.2) + ', 85%, 50%)';
+    });
+  }
+</script>
+</body>
+</html>
